@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Strudel Studio</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: #1e1e1e;
+            color: #ffffff;
+            overflow: hidden;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+        }
+        #editor-container {
+            flex: 1;
+            width: 100%;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        strudel-editor {
+            display: none;
+        }
+        #editor-container > div,
+        .cm-editor {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            font-size: 15px;
+        }
+        .cm-scroller {
+            overflow: auto !important;
+        }
+        #toolbar {
+            height: 44px;
+            flex-shrink: 0;
+            background: #252526;
+            display: flex;
+            align-items: center;
+            padding: 0 12px;
+            gap: 10px;
+            border-top: 1px solid #333;
+            box-sizing: border-box;
+        }
+        input, button {
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 6px 12px;
+            border-radius: 4px;
+        }
+        button:hover {
+            background: #444;
+            cursor: pointer;
+        }
+        select {
+            background: #333;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 6px 8px;
+            border-radius: 4px;
+            max-width: 160px;
+        }
+    </style>
+</head>
+<body>
+<div id="toolbar">
+    <label for="track-name">Song ID:</label>
+    <input id="track-name" type="text" value="untitled" />
+    <button id="play-btn">▶ Play / Update</button>
+    <button id="stop-btn">■ Stop</button>
+
+    <span style="border-left: 1px solid #444; height: 22px; margin: 0 4px;"></span>
+
+    <select id="saved-songs" title="Saved songs in this workspace">
+        <option value="">-- Saved Songs --</option>
+    </select>
+    <button id="load-btn">Load</button>
+    <button id="save-btn">Save</button>
+    <button id="delete-btn" style="border-color: #7a3b3b; color: #ff9e9e;">Delete</button>
+
+    <span style="flex: 1;"></span>
+
+    <label for="export-duration">Duration (cycles):</label>
+    <input id="export-duration" type="number" value="8" min="1" max="312" style="width: 60px;" />
+    <button id="export-btn">Export OGG to Mod</button>
+</div>
+
+<div id="editor-container">
+    <strudel-editor id="repl"><!--
+$: stack(
+  note("<0 2 4 5>*8")
+    .sound("pulse")
+).scale("A:minor")
+._pianoroll()
+--></strudel-editor>
+</div>
+
+<script>
+    window.__strudelRecorder = {
+        active: false,
+        left: [],
+        right: []
+    };
+
+    (function() {
+        const OrigAudioContext = window.AudioContext || window.webkitAudioContext;
+        window.AudioContext = function(...args) {
+            const ctx = new OrigAudioContext({ sampleRate: 44100, ...(args[0] || {}) });
+            const tapNode = ctx.createScriptProcessor(2048, 2, 2);
+            tapNode.onaudioprocess = (e) => {
+                const left = e.inputBuffer.getChannelData(0);
+                const right = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : left;
+
+                if (window.__strudelRecorder.active) {
+                    window.__strudelRecorder.left.push(new Float32Array(left));
+                    window.__strudelRecorder.right.push(new Float32Array(right));
+                }
+
+                const pcm = new Int16Array(left.length * 2);
+                let hasAudio = false;
+                for (let i = 0; i < left.length; i++) {
+                    pcm[i * 2] = Math.max(-1, Math.min(1, left[i])) * 0x7FFF;
+                    pcm[i * 2 + 1] = Math.max(-1, Math.min(1, right[i])) * 0x7FFF;
+                    if (pcm[i * 2] !== 0 || pcm[i * 2 + 1] !== 0) hasAudio = true;
+                }
+                if (!hasAudio) return;
+
+                fetch('/pcm', { method: 'POST', body: pcm.buffer }).catch(() => {});
+            };
+            tapNode.connect(ctx.destination);
+
+            const origConnect = AudioNode.prototype.connect;
+            AudioNode.prototype.connect = function(dest, ...rest) {
+                if (dest === ctx.destination && this !== tapNode) {
+                    origConnect.call(this, tapNode, ...rest);
+                }
+                return origConnect.call(this, dest, ...rest);
+            };
+            return ctx;
+        };
+        window.AudioContext.prototype = OrigAudioContext.prototype;
+    })();
+</script>
+
+<script src="./strudel.js"></script>
+<script src="./wasm-media-encoders.js"></script>
+
+<script type="module">
+    let createOggEncoder;
+    try {
+        const mod = await import('./wasm-media-encoders.js');
+        createOggEncoder = mod.createOggEncoder || window.WasmMediaEncoder?.createOggEncoder;
+    } catch (e) {
+        createOggEncoder = window.WasmMediaEncoder?.createOggEncoder;
+    }
+
+    const repl = document.getElementById('repl');
+
+    document.getElementById('play-btn').addEventListener('click', () => {
+        if (repl.editor) repl.editor.evaluate();
+    });
+
+    document.getElementById('stop-btn').addEventListener('click', () => {
+        if (repl.editor) repl.editor.stop();
+    });
+
+    document.getElementById('export-btn').addEventListener('click', async () => {
+        const btn = document.getElementById('export-btn');
+        const durationCycles = Math.max(1, Math.round(parseFloat(document.getElementById('duration-sec').value) || 8));
+        const trackName = document.getElementById('track-name').value || 'custom_music';
+
+        btn.disabled = true;
+
+        try {
+            if (repl.editor) repl.editor.stop();
+            window.__strudelRecorder.left = [];
+            window.__strudelRecorder.right = [];
+            window.__strudelRecorder.active = true;
+            if (repl.editor) repl.editor.evaluate();
+
+            const cps = getCurrentCps();
+            const cpm = cps * 60;
+            const durationSec = (durationCycles / cpm) * 60;
+
+            const endTime = performance.now() + durationSec * 1000;
+            while (performance.now() < endTime) {
+                const remaining = Math.max(0.1, (endTime - performance.now()) / 1000);
+                btn.textContent = `Recording (${remaining.toFixed(1)}s)...`;
+                await new Promise(r => setTimeout(r, Math.min(250, endTime - performance.now())));
+            }
+
+            window.__strudelRecorder.active = false;
+            if (repl.editor) repl.editor.stop();
+            btn.textContent = 'Encoding OGG...';
+            await new Promise(r => setTimeout(r, 20));
+
+            if (!createOggEncoder) {
+                throw new Error('Ogg encoder failed to load from wasm-media-encoders.js');
+            }
+
+            const encoder = await createOggEncoder();
+            encoder.configure({ channels: 2, sampleRate: 44100, vbrQuality: 6 });
+
+            const chunks = [];
+            const { left, right } = window.__strudelRecorder;
+            for (let i = 0; i < left.length; i++) {
+                const encoded = encoder.encode([left[i], right[i]]);
+                if (encoded.length > 0) chunks.push(new Uint8Array(encoded));
+            }
+            const finalChunk = encoder.finalize();
+            if (finalChunk.length > 0) chunks.push(new Uint8Array(finalChunk));
+
+            const oggBlob = new Blob(chunks, { type: 'audio/ogg' });
+
+            const resp = await fetch('/export?name=' + encodeURIComponent(trackName), {
+                method: 'POST',
+                body: oggBlob
+            });
+            if (!resp.ok) throw new Error('Server export failed: ' + resp.status);
+
+            btn.textContent = 'Exported!';
+            await new Promise(r => setTimeout(r, 2000));
+        } catch (err) {
+            console.error(err);
+            btn.textContent = 'Export Failed (See F12)';
+            await new Promise(r => setTimeout(r, 3000));
+        } finally {
+            window.__strudelRecorder.active = false;
+            window.__strudelRecorder.left = [];
+            window.__strudelRecorder.right = [];
+            btn.disabled = false;
+            btn.textContent = 'Export OGG to Mod';
+        }
+    });
+
+    function getCurrentCps() {
+        if (repl.editor?.scheduler?.cps) {
+            return repl.editor.scheduler.cps;
+        }
+        if (typeof window.getcps === 'function') {
+            return window.getcps();
+        }
+        return 0.5;
+    }
+
+    function getEditorCode() {
+        const view = repl.editor?.editor;
+        return view ? view.state.doc.toString() : '';
+    }
+
+    function setEditorCode(code) {
+        const view = repl.editor?.editor;
+        if (view) {
+            view.dispatch({
+                changes: { from: 0, to: view.state.doc.length, insert: code }
+            });
+        }
+    }
+
+    async function refreshSongDropdown(selectName = null) {
+        try {
+            const res = await fetch('/songs/list');
+            if (!res.ok) return;
+            const songs = await res.json();
+            const select = document.getElementById('saved-songs');
+            const currentVal = selectName || select.value;
+            select.innerHTML = '<option value="">-- Saved Songs --</option>';
+            for (const name of songs) {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                if (name === currentVal) opt.selected = true;
+                select.appendChild(opt);
+            }
+        } catch (e) {
+            console.error('Failed to list songs', e);
+        }
+    }
+
+    async function saveSong(name) {
+        const code = getEditorCode();
+        if (!code.trim()) return;
+        const res = await fetch('/songs/save?name=' + encodeURIComponent(name), {
+            method: 'POST',
+            body: code
+        });
+        return res.ok ? await res.text() : null;
+    }
+
+    async function loadSong(name) {
+        const res = await fetch('/songs/load?name=' + encodeURIComponent(name));
+        if (!res.ok) return false;
+        const code = await res.text();
+        setEditorCode(code);
+        return true;
+    }
+
+    document.getElementById('save-btn').addEventListener('click', async () => {
+        const btn = document.getElementById('save-btn');
+        const trackName = document.getElementById('track-name').value.trim() || 'custom_music';
+        const savedName = await saveSong(trackName);
+        await saveSong('autosave');
+        if (savedName) {
+            document.getElementById('track-name').value = savedName;
+            await refreshSongDropdown(savedName);
+            btn.textContent = 'Saved!';
+            setTimeout(() => { btn.textContent = 'Save'; }, 1500);
+        }
+    });
+
+    document.getElementById('load-btn').addEventListener('click', async () => {
+        const selected = document.getElementById('saved-songs').value;
+        if (!selected) return;
+
+        if (!confirm(`Load "${selected}"? Any unsaved changes in the current editor will be overwritten.`)) {
+            return;
+        }
+
+        if (repl.editor) repl.editor.stop();
+        if (await loadSong(selected)) {
+            document.getElementById('track-name').value = selected;
+            lastSavedCode = getEditorCode();
+            await saveSong('autosave');
+        }
+    });
+
+    document.getElementById('delete-btn').addEventListener('click', async () => {
+        const selected = document.getElementById('saved-songs').value;
+        if (!selected) return;
+
+        if (!confirm(`Permanently delete saved song "${selected}"?`)) {
+            return;
+        }
+
+        const res = await fetch('/songs/delete?name=' + encodeURIComponent(selected), {
+            method: 'POST'
+        });
+        if (res.ok) {
+            await refreshSongDropdown('');
+        }
+    });
+
+    let lastSavedCode = '';
+    setInterval(() => {
+        const current = getEditorCode();
+        if (current && current !== lastSavedCode) {
+            lastSavedCode = current;
+            saveSong('autosave');
+        }
+    }, 2000);
+
+    (async function initWorkspaceSongs() {
+        for (let i = 0; i < 30; i++) {
+            if (repl.editor?.editor) break;
+            await new Promise(r => setTimeout(r, 100));
+        }
+        await refreshSongDropdown();
+        if (await loadSong('autosave')) {
+            lastSavedCode = getEditorCode();
+        }
+    })();
+</script>
+</body>
+</html>

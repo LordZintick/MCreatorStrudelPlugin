@@ -1,0 +1,11 @@
+This plugin incorporates the following third-party open-source software:
+
+1. Strudel (@strudel/repl)
+   Copyright (c) 2022-2026 Felix Roos and Strudel contributors
+   License: GNU Affero General Public License v3.0 (AGPL-3.0)
+   Source: https://github.com/tidalcycles/strudel
+
+2. wasm-media-encoders
+   Copyright (c) wasm-media-encoders contributors
+   License: MIT License
+   Source: https://github.com/Alistair1231/wasm-media-encoders (or npm: wasm-media-encoders)

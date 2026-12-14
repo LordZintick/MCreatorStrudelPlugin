@@ -11,7 +11,7 @@ repositories {
     flatDir { dirs mcreator_path + '/lib' }
 }
 
-group = 'net.mcreator.demojavaplugin'
+group = 'com.github.lordzintick'
 version = new JsonSlurper().parse(file('src/main/resources/plugin.json'))['info']['version']
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
@@ -41,11 +41,15 @@ rootProject.project(':MCreator').afterEvaluate { mcreator ->
 }
 
 tasks.jar {
-    archiveFileName.set("demo-plugin.zip")
+    archiveFileName.set("mcreator-strudel.zip")
 
     from {
         configurations.export.collect { it.isDirectory() ? it : zipTree(it) }
     }
+}
+
+tasks.named('jar') {
+    from('LICENSE', 'THIRD-PARTY-NOTICES.txt')
 }
 
 tasks.register('runMCreatorWithPlugin', JavaExec) {
