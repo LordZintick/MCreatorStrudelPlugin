@@ -1,5 +1,5 @@
 {
-  "id": "mcreator_strudel",
+  "id": "mcreator_music_repl",
   "supportedversions": [
     202600399999,
     2026003
@@ -7,11 +7,11 @@
   "weight": 0,
   "javaplugin": "com.github.lordzintick.MCreatorStrudelPlugin",
   "info": {
-    "name": "MCreator Strudel Plugin",
+    "name": "MCreator Music REPL",
     "version": "1.0",
     "description": "Embeds the Strudel live music coding REPL directly in the MCreator software, allowing for easy music creation and listening while developing. Licensed under AGPL-3.0 (source: https://github.com/LordZintick/MCreatorStrudelPlugin)",
     "credits": "Powered by Strudel (@strudel/repl, AGPL-3.0) and wasm-media-encoders (MIT). Plugin licensed under AGPL-3.0.",
     "author": "LordZintick",
-    "pluginpage": "https://github.com/LordZintick/MCreatorStrudelPlugin"
+    "pluginpage": "https://github.com/LordZintick/MCreatorMusicREPL"
   }
 }
