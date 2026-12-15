@@ -4,10 +4,12 @@ import com.sun.net.httpserver.HttpServer;
 import net.mcreator.workspace.Workspace;
 
 import javax.sound.sampled.*;
+import java.awt.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
 
 public class StrudelAudioBridge {
 
@@ -51,6 +53,10 @@ public class StrudelAudioBridge {
                         os.write(bytes);
                     }
                 }
+            });
+
+            server.createContext("/open-in-browser", exchange -> {
+                Desktop.getDesktop().browse(URI.create(getUrl()));
             });
 
             server.createContext("/export", exchange -> {

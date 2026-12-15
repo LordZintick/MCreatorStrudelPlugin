@@ -41,7 +41,7 @@ rootProject.project(':MCreator').afterEvaluate { mcreator ->
 }
 
 tasks.jar {
-    archiveFileName.set("mcreator-strudel.zip")
+    archiveFileName.set("mcreator-music-repl-20263.zip")
 
     from {
         configurations.export.collect { it.isDirectory() ? it : zipTree(it) }

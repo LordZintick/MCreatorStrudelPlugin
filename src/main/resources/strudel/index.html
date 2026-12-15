@@ -87,6 +87,7 @@
 
     <span style="flex: 1;"></span>
 
+    <button id="open-in-browser">Open In Browser</button>
     <label for="export-duration">Duration (cycles):</label>
     <input id="export-duration" type="number" value="8" min="1" max="312" style="width: 60px;" />
     <button id="export-btn">Export OGG to Mod</button>
@@ -171,10 +172,14 @@ $: stack(
         if (repl.editor) repl.editor.stop();
     });
 
+    document.getElementById('open-in-browser').addEventListener('click', () => {
+        fetch("/open-in-browser");
+    });
+
     document.getElementById('export-btn').addEventListener('click', async () => {
         const btn = document.getElementById('export-btn');
         const durationCycles = Math.max(1, Math.round(parseFloat(document.getElementById('duration-sec').value) || 8));
-        const trackName = document.getElementById('track-name').value || 'custom_music';
+        const trackName = document.getElementById('track-name').value || 'untitled';
 
         btn.disabled = true;
 
